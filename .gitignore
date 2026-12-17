@@ -1,0 +1,5 @@
+# Large redistributable bundles - distributed via GitHub Releases, not git
+redist/
+
+# Nested repo (has its own .git)
+ureachcomputerldu.github.io/

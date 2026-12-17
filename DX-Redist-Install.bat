@@ -4,14 +4,17 @@ title DirectX End-User Runtime - Jun 2010 (Silent Installer)
 
 rem ============================================================
 rem  DX-Redist-Install.bat
-rem  Downloads DirectX Redist Jun 2010 from TechPowerUp mirrors
-rem  (closest first) and installs it silently.
+rem  Downloads DirectX Redist Jun 2010 from this repo's GitHub
+rem  Release and installs it silently.
+rem  Prefers aria2c (multi-connection) when installed;
+rem  falls back to curl, BITS, then Invoke-WebRequest.
 rem  Works on Windows 10 and Windows 11. Self-elevates.
 rem  Requires ~300 MB free disk space.
 rem ============================================================
 
 set "ZIPNAME=DirectX-Redist-Jun-2010.zip"
-set "URLS=https://sg1-dl.techpowerup.com/files/3skUnfoEmDk0cG2fkhGi6w/1797445216/DirectX-Redist-Jun-2010.zip https://de1-dl.techpowerup.com/files/VZrieaCOQrY8qTHGgVX88Q/1797445238/DirectX-Redist-Jun-2010.zip https://uk1-dl.techpowerup.com/files/yQ_e8mcYzeV5wa-EVVVTEg/1797445240/DirectX-Redist-Jun-2010.zip https://uk2-dl.techpowerup.com/files/EeZVlN2eNUuqidcyp6Nn1g/1797445243/DirectX-Redist-Jun-2010.zip https://nl1-dl.techpowerup.com/files/hJMvP0ujNi8bcLW7at0B9Q/1797445245/DirectX-Redist-Jun-2010.zip https://us2-dl.techpowerup.com/files/9PaMr-K-Il32hryITsWEtw/1797445253/DirectX-Redist-Jun-2010.zip https://us1-dl.techpowerup.com/files/oq8-ufr8AsUeolDDWXAClQ/1797445256/DirectX-Redist-Jun-2010.zip https://us4-dl.techpowerup.com/files/YjY_vnLh0pFlYZechUAj2w/1797445260/DirectX-Redist-Jun-2010.zip https://us9-dl.techpowerup.com/files/nknzvRxOg3qXHkKSrcGyWw/1797445262/DirectX-Redist-Jun-2010.zip"
+set "BASE=https://github.com/ureachcomputerldu/windows-scripts/releases/download/redist"
+set "URL=%BASE%/%ZIPNAME%"
 
 set "WORK=%TEMP%\DXRedistInstall"
 set "ZIP=%WORK%\%ZIPNAME%"
@@ -44,10 +47,11 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem ---------- Download with mirror failover ----------
+rem ---------- Download (aria2c -> curl -> BITS -> IWR) ----------
 echo.
 echo === Downloading DirectX Redist Jun 2010 ===
-for %%U in (%URLS%) do if not defined DL_OK call :TryDownload "%%U"
+echo   Source: github.com/ureachcomputerldu/windows-scripts/releases
+call :TryDownload "%URL%"
 
 if not defined DL_OK goto :DL_FAIL
 echo.
@@ -56,15 +60,20 @@ goto :EXTRACT
 
 :DL_FAIL
 echo.
-echo ERROR: All download mirrors failed.
+echo ERROR: Download failed with every available method.
 if exist "%WORK%\lasterr.txt" (
     echo.
     echo --- Last error ---
     type "%WORK%\lasterr.txt"
 )
+if exist "%WORK%\aria2.log" (
+    echo.
+    echo --- aria2c log (tail) ---
+    powershell -NoProfile -Command "Get-Content '%WORK%\aria2.log' -Tail 8"
+)
 echo.
-echo NOTE: TechPowerUp links expire after some time. If this file sat
-echo around, get fresh links from techpowerup.com and update URLS above.
+echo NOTE: Check your internet connection. If you are behind a
+echo proxy/firewall, allow github.com and *.githubusercontent.com.
 call :Pause
 exit /b 1
 
@@ -158,32 +167,47 @@ rem  SUBROUTINES
 rem ============================================================
 
 :TryDownload
-echo.
-echo Trying mirror:
-echo   %~1
+rem %1 = URL. Tries each download method in order; first valid zip wins.
 if exist "%ZIP%" del /q "%ZIP%"
+if exist "%ZIP%.aria2" del /q "%ZIP%.aria2"
 
-if not exist "%SystemRoot%\System32\curl.exe" goto :DL_BITS
-"%SystemRoot%\System32\curl.exe" -sS -f -L --connect-timeout 15 --speed-limit 1024 --speed-time 30 --retry 3 --retry-delay 2 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" -e "https://www.techpowerup.com/" -o "%ZIP%" "%~1" >nul 2>"%WORK%\lasterr.txt"
-if not errorlevel 1 goto :DL_DONE
-
-:DL_BITS
-powershell -NoProfile -Command "try { Start-BitsTransfer -Source '%~1' -Destination '%ZIP%' -ErrorAction Stop } catch { $_.Exception.Message | Out-File -FilePath '%WORK%\lasterr.txt' -Encoding ascii; exit 1 }" >nul 2>&1
-if not errorlevel 1 goto :DL_DONE
-
-:DL_IWR
-powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try { Invoke-WebRequest -Uri '%~1' -OutFile '%ZIP%' -UseBasicParsing -TimeoutSec 120 -MaximumRedirection 5 } catch { $_.Exception.Message | Out-File -FilePath '%WORK%\lasterr.txt' -Encoding ascii; exit 1 }" >nul 2>&1
-
-:DL_DONE
-
-if errorlevel 1 (
-    echo   Download failed - trying next mirror...
-    exit /b 1
+rem --- Method 1: aria2c - 16 connections, resume, fastest when installed ---
+set "ARIA2="
+where aria2c.exe >nul 2>&1 && set "ARIA2=aria2c.exe"
+if not defined ARIA2 if exist "%LOCALAPPDATA%\Microsoft\WinGet\Links\aria2c.exe" set "ARIA2=%LOCALAPPDATA%\Microsoft\WinGet\Links\aria2c.exe"
+if defined ARIA2 (
+    echo   Trying aria2c - 16 connections...
+    "!ARIA2!" -x16 -s16 -k1M -c --file-allocation=none --summary-interval=0 --max-tries=3 --retry-wait=2 --connect-timeout=15 --timeout=60 -d "%WORK%" -o "%ZIPNAME%" "%~1" >"%WORK%\aria2.log" 2>&1
+    if not errorlevel 1 goto :DL_VALIDATE
+    echo   aria2c failed - falling back...
 )
+
+rem --- Method 2: curl (built into Windows 10 1803+) ---
+if exist "%SystemRoot%\System32\curl.exe" (
+    echo   Trying curl...
+    "%SystemRoot%\System32\curl.exe" -sS -f -L --connect-timeout 15 --speed-limit 1024 --speed-time 30 --retry 3 --retry-delay 2 -o "%ZIP%" "%~1" >nul 2>"%WORK%\lasterr.txt"
+    if not errorlevel 1 goto :DL_VALIDATE
+)
+
+rem --- Method 3: BITS ---
+echo   Trying BITS...
+powershell -NoProfile -Command "try { Start-BitsTransfer -Source '%~1' -Destination '%ZIP%' -ErrorAction Stop } catch { $_.Exception.Message | Out-File -FilePath '%WORK%\lasterr.txt' -Encoding ascii; exit 1 }" >nul 2>&1
+if not errorlevel 1 goto :DL_VALIDATE
+
+rem --- Method 4: Invoke-WebRequest (slow but works nearly everywhere) ---
+echo   Trying Invoke-WebRequest...
+powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try { Invoke-WebRequest -Uri '%~1' -OutFile '%ZIP%' -UseBasicParsing -TimeoutSec 600 -MaximumRedirection 5 } catch { $_.Exception.Message | Out-File -FilePath '%WORK%\lasterr.txt' -Encoding ascii; exit 1 }" >nul 2>&1
+if not errorlevel 1 goto :DL_VALIDATE
+
+echo   All download methods failed.
+exit /b 1
+
+:DL_VALIDATE
 call :ValidateZip
 if errorlevel 1 (
-    echo   Downloaded file is invalid - trying next mirror...
+    echo   Downloaded file failed validation - corrupt or incomplete.
     del /q "%ZIP%" >nul 2>&1
+    del /q "%ZIP%.aria2" >nul 2>&1
     exit /b 1
 )
 set "DL_OK=1"

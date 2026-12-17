@@ -59,7 +59,7 @@ echo.
 echo Using winget: !WINGET!
 
 rem ---------- Package list ----------
-set "PKGS=Google.Chrome Microsoft.DotNet.DesktopRuntime.6 Microsoft.DotNet.DesktopRuntime.10 Microsoft.DotNet.DesktopRuntime.9 Microsoft.DotNet.DesktopRuntime.8 Microsoft.VCRedist.2015+.x64 Microsoft.VCRedist.2015+.x86 Microsoft.WindowsTerminal Microsoft.PowerShell VideoLAN.VLC 7zip.7zip voidtools.Everything DucFabulous.UltraViewer"
+set "PKGS=Google.Chrome Microsoft.DotNet.DesktopRuntime.6 Microsoft.DotNet.DesktopRuntime.10 Microsoft.DotNet.DesktopRuntime.9 Microsoft.DotNet.DesktopRuntime.8 Microsoft.VCRedist.2015+.x64 Microsoft.VCRedist.2015+.x86 Microsoft.WindowsTerminal Microsoft.PowerShell VideoLAN.VLC 7zip.7zip voidtools.Everything.Lite aria2.aria2 DucFabulous.UltraViewer Gyan.FFmpeg FastCopy.FastCopy LocalSend.LocalSend"
 
 set "OKCOUNT=0"
 set "FAILED="

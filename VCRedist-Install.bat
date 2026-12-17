@@ -5,14 +5,17 @@ title Visual C++ Runtimes All-in-One - Silent Installer
 rem ============================================================
 rem  VCRedist-Install.bat
 rem  Downloads Visual C++ Runtimes All-in-One (Nov 2026) from
-rem  TechPowerUp mirrors (closest first) and installs silently.
+rem  this repo's GitHub Release and installs silently.
+rem  Prefers aria2c (multi-connection) when installed;
+rem  falls back to curl, BITS, then Invoke-WebRequest.
 rem  Works on Windows 10 and Windows 11. Self-elevates.
 rem  Requires ~400 MB free disk space.
 rem  Usage: VCRedist-Install.bat [-q]    (-q = no pause prompts)
 rem ============================================================
 
 set "ZIPNAME=Visual-C-Runtimes-All-in-One-Nov-2026.zip"
-set "URLS=https://sg1-dl.techpowerup.com/files/Olh48AMt7wG0vRdANB_jyg/1797446485/Visual-C-Runtimes-All-in-One-Nov-2026.zip https://nl1-dl.techpowerup.com/files/u5qzuvXZve_wR1-eH1MvRQ/1797446652/Visual-C-Runtimes-All-in-One-Nov-2026.zip https://uk1-dl.techpowerup.com/files/aqi8osz8-9i-UvESVR5p6A/1797446654/Visual-C-Runtimes-All-in-One-Nov-2026.zip https://uk3-dl.techpowerup.com/files/wpkYIW9xegcKEaBddk_-9Q/1797446656/Visual-C-Runtimes-All-in-One-Nov-2026.zip https://de1-dl.techpowerup.com/files/hJ9nXRqVInp4Qk-u-3OfbA/1797446658/Visual-C-Runtimes-All-in-One-Nov-2026.zip https://uk2-dl.techpowerup.com/files/sIaVd-TQgXYIDQ9-Z5QY4w/1797446661/Visual-C-Runtimes-All-in-One-Nov-2026.zip https://us7-dl.techpowerup.com/files/0Fa32PwmU2nE4vln9mKAUg/1797446665/Visual-C-Runtimes-All-in-One-Nov-2026.zip https://us6-dl.techpowerup.com/files/JUMuEOP25JuLuArFH2FbPA/1797446669/Visual-C-Runtimes-All-in-One-Nov-2026.zip https://us2-dl.techpowerup.com/files/pHulob4PG6AwQhH6GQrB7A/1797446673/Visual-C-Runtimes-All-in-One-Nov-2026.zip https://us4-dl.techpowerup.com/files/juA07egkMGYxfyugpS8qyA/1797446676/Visual-C-Runtimes-All-in-One-Nov-2026.zip"
+set "BASE=https://github.com/ureachcomputerldu/windows-scripts/releases/download/redist"
+set "URL=%BASE%/%ZIPNAME%"
 
 set "WORK=%TEMP%\VCRedistInstall"
 set "ZIP=%WORK%\%ZIPNAME%"
@@ -51,10 +54,11 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem ---------- Download with mirror failover ----------
+rem ---------- Download (aria2c -> curl -> BITS -> IWR) ----------
 echo.
 echo === Downloading Visual C++ Runtimes All-in-One ===
-for %%U in (%URLS%) do if not defined DL_OK call :TryDownload "%%U"
+echo   Source: github.com/ureachcomputerldu/windows-scripts/releases
+call :TryDownload "%URL%"
 
 if not defined DL_OK goto :DL_FAIL
 echo.
@@ -63,15 +67,20 @@ goto :EXTRACT
 
 :DL_FAIL
 echo.
-echo ERROR: All download mirrors failed.
+echo ERROR: Download failed with every available method.
 if exist "%WORK%\lasterr.txt" (
     echo.
     echo --- Last error ---
     type "%WORK%\lasterr.txt"
 )
+if exist "%WORK%\aria2.log" (
+    echo.
+    echo --- aria2c log (tail) ---
+    powershell -NoProfile -Command "Get-Content '%WORK%\aria2.log' -Tail 8"
+)
 echo.
-echo NOTE: TechPowerUp links expire after some time. If this file sat
-echo around, get fresh links from techpowerup.com and update URLS above.
+echo NOTE: Check your internet connection. If you are behind a
+echo proxy/firewall, allow github.com and *.githubusercontent.com.
 call :Pause
 exit /b 1
 
@@ -210,32 +219,47 @@ set /a OK+=1
 exit /b 0
 
 :TryDownload
-echo.
-echo Trying mirror:
-echo   %~1
+rem %1 = URL. Tries each download method in order; first valid zip wins.
 if exist "%ZIP%" del /q "%ZIP%"
+if exist "%ZIP%.aria2" del /q "%ZIP%.aria2"
 
-if not exist "%SystemRoot%\System32\curl.exe" goto :DL_BITS
-"%SystemRoot%\System32\curl.exe" -sS -f -L --connect-timeout 15 --speed-limit 1024 --speed-time 30 --retry 3 --retry-delay 2 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" -e "https://www.techpowerup.com/" -o "%ZIP%" "%~1" >nul 2>"%WORK%\lasterr.txt"
-if not errorlevel 1 goto :DL_DONE
-
-:DL_BITS
-powershell -NoProfile -Command "try { Start-BitsTransfer -Source '%~1' -Destination '%ZIP%' -ErrorAction Stop } catch { $_.Exception.Message | Out-File -FilePath '%WORK%\lasterr.txt' -Encoding ascii; exit 1 }" >nul 2>&1
-if not errorlevel 1 goto :DL_DONE
-
-:DL_IWR
-powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try { Invoke-WebRequest -Uri '%~1' -OutFile '%ZIP%' -UseBasicParsing -TimeoutSec 120 -MaximumRedirection 5 } catch { $_.Exception.Message | Out-File -FilePath '%WORK%\lasterr.txt' -Encoding ascii; exit 1 }" >nul 2>&1
-
-:DL_DONE
-
-if errorlevel 1 (
-    echo   Download failed - trying next mirror...
-    exit /b 1
+rem --- Method 1: aria2c - 16 connections, resume, fastest when installed ---
+set "ARIA2="
+where aria2c.exe >nul 2>&1 && set "ARIA2=aria2c.exe"
+if not defined ARIA2 if exist "%LOCALAPPDATA%\Microsoft\WinGet\Links\aria2c.exe" set "ARIA2=%LOCALAPPDATA%\Microsoft\WinGet\Links\aria2c.exe"
+if defined ARIA2 (
+    echo   Trying aria2c - 16 connections...
+    "!ARIA2!" -x16 -s16 -k1M -c --file-allocation=none --summary-interval=0 --max-tries=3 --retry-wait=2 --connect-timeout=15 --timeout=60 -d "%WORK%" -o "%ZIPNAME%" "%~1" >"%WORK%\aria2.log" 2>&1
+    if not errorlevel 1 goto :DL_VALIDATE
+    echo   aria2c failed - falling back...
 )
+
+rem --- Method 2: curl (built into Windows 10 1803+) ---
+if exist "%SystemRoot%\System32\curl.exe" (
+    echo   Trying curl...
+    "%SystemRoot%\System32\curl.exe" -sS -f -L --connect-timeout 15 --speed-limit 1024 --speed-time 30 --retry 3 --retry-delay 2 -o "%ZIP%" "%~1" >nul 2>"%WORK%\lasterr.txt"
+    if not errorlevel 1 goto :DL_VALIDATE
+)
+
+rem --- Method 3: BITS ---
+echo   Trying BITS...
+powershell -NoProfile -Command "try { Start-BitsTransfer -Source '%~1' -Destination '%ZIP%' -ErrorAction Stop } catch { $_.Exception.Message | Out-File -FilePath '%WORK%\lasterr.txt' -Encoding ascii; exit 1 }" >nul 2>&1
+if not errorlevel 1 goto :DL_VALIDATE
+
+rem --- Method 4: Invoke-WebRequest (slow but works nearly everywhere) ---
+echo   Trying Invoke-WebRequest...
+powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try { Invoke-WebRequest -Uri '%~1' -OutFile '%ZIP%' -UseBasicParsing -TimeoutSec 600 -MaximumRedirection 5 } catch { $_.Exception.Message | Out-File -FilePath '%WORK%\lasterr.txt' -Encoding ascii; exit 1 }" >nul 2>&1
+if not errorlevel 1 goto :DL_VALIDATE
+
+echo   All download methods failed.
+exit /b 1
+
+:DL_VALIDATE
 call :ValidateZip
 if errorlevel 1 (
-    echo   Downloaded file is invalid - trying next mirror...
+    echo   Downloaded file failed validation - corrupt or incomplete.
     del /q "%ZIP%" >nul 2>&1
+    del /q "%ZIP%.aria2" >nul 2>&1
     exit /b 1
 )
 set "DL_OK=1"

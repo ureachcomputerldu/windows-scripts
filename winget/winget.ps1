@@ -20,8 +20,12 @@ $packages = @(
     'Microsoft.PowerShell',
     'VideoLAN.VLC',
     '7zip.7zip',
-    'voidtools.Everything',
-    'DucFabulous.UltraViewer'
+    'voidtools.Everything.Lite',
+    'aria2.aria2',
+    'DucFabulous.UltraViewer',
+    'Gyan.FFmpeg',
+    'FastCopy.FastCopy',
+    'LocalSend.LocalSend'
 )
 
 function Test-IsAdmin {
