@@ -6,7 +6,7 @@ title Enable Group Policy - Windows Home
 rem ============================================================
 rem  Enable Local Group Policy (gpedit.msc) on Windows 10/11 Home
 rem  Adds the missing GroupPolicy Client packages from WinSxS.
-rem  Self-elevates. Usage:  script.bat [-q]
+rem  Self-elevates. Usage:  01-EnableGPEDIT.bat [-q]
 rem ============================================================
 
 set "QUIET="

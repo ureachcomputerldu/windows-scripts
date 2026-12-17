@@ -5,7 +5,7 @@ title Enable SMB 1.0 / CIFS - Windows 10/11
 rem ============================================================
 rem  Enables SMB 1.0/CIFS optional features (client + server)
 rem  Works on Windows 10/11 Home/Pro, any version.
-rem  Self-elevates. Usage:  EnableSMB1.bat [-q]
+rem  Self-elevates. Usage:  02-EnableSMB1.bat [-q]
 rem  NOTE: SMB1 is legacy and insecure - enable only if needed.
 rem ============================================================
 

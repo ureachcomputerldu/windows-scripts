@@ -10,7 +10,7 @@ rem   3. Print RPC inbound -> named pipes + TCP, Negotiate
 rem   4. Spooler accepts client connections + printer browsing
 rem   5. Insecure guest logons + guest-logon auditing (24H2+)
 rem   6. Function Discovery services -> Automatic + started
-rem  Self-elevates. Usage:  ApplyPrintPolicy.bat [-q]
+rem  Self-elevates. Usage:  03-ApplyPrintPolicy.bat [-q]
 rem ============================================================
 
 set "QUIET="
