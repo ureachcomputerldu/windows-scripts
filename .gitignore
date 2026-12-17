@@ -3,3 +3,6 @@ redist/
 
 # Nested repo (has its own .git)
 ureachcomputerldu.github.io/
+
+# Git Bash artifact from >nul redirects
+nul

@@ -63,6 +63,70 @@ function Install-Winget {
     }
 }
 
+function Invoke-UserScopeRetry {
+    param([string[]]$Pkgs, [string]$Wg)
+
+    Write-Host "`n=== Retrying user-scope packages without elevation ===" -ForegroundColor Cyan
+    $tmp = $env:TEMP
+    $pkgFile = Join-Path $tmp 'wg-user-scope-pkgs.txt'
+    $result  = Join-Path $tmp 'wg-user-scope-result.txt'
+    $done    = Join-Path $tmp 'wg-user-scope.done'
+    $helper  = Join-Path $tmp 'wg-user-scope-retry.ps1'
+    Remove-Item $pkgFile, $result, $done, $helper -Force -ErrorAction SilentlyContinue
+    $Pkgs | Set-Content -Path $pkgFile -Encoding ascii
+
+    # Helper runs winget as the normal (non-elevated) user.
+    $body = @'
+$wg = '__WG__'
+$pkgs = Get-Content '__PKGFILE__'
+$res = '__RESULT__'
+$dn = '__DONE__'
+foreach ($p in $pkgs) {
+  & $wg install --id $p --exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity *> "$env:TEMP\wglog-$p.txt"
+  "$p=$LASTEXITCODE" | Out-File $res -Append -Encoding ascii
+}
+"done" | Out-File $dn -Encoding ascii
+'@
+    $body = $body.Replace('__WG__', $Wg).Replace('__PKGFILE__', $pkgFile).Replace('__RESULT__', $result).Replace('__DONE__', $done)
+    Set-Content -Path $helper -Value $body -Encoding ascii
+
+    $fso = New-Object -ComObject Scripting.FileSystemObject
+    $short = $fso.GetFile($helper).ShortPath
+
+    schtasks /create /tn WingetUserScopeRetry /tr "powershell -NoProfile -ExecutionPolicy Bypass -File $short" /sc once /st 00:00 /rl LIMITED /f | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning 'Could not schedule unelevated retry - install these manually from a normal terminal:'
+        $Pkgs | ForEach-Object { Write-Host "  winget install --id $_ --exact --source winget" }
+        $script:failed += $Pkgs
+        return
+    }
+    schtasks /run /tn WingetUserScopeRetry | Out-Null
+
+    $deadline = (Get-Date).AddMinutes(20)
+    while (-not (Test-Path $done) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+    schtasks /delete /tn WingetUserScopeRetry /f | Out-Null
+
+    if (-not (Test-Path $done)) {
+        Write-Warning 'Unelevated retry timed out - install these manually from a normal terminal:'
+        $Pkgs | ForEach-Object { Write-Host "  winget install --id $_ --exact --source winget" }
+        $script:failed += $Pkgs
+    } else {
+        Write-Host "`n=== Unelevated retry results ===" -ForegroundColor Cyan
+        Get-Content $result | ForEach-Object {
+            if ($_ -match '^([^=]+)=(-?\d+)$') {
+                if ($Matches[2] -eq '0') {
+                    Write-Host "$($Matches[1]) installed OK - user scope" -ForegroundColor Green
+                    $script:installed += $Matches[1]
+                } else {
+                    Write-Warning "FAILED user-scope ($($Matches[2])): $($Matches[1])"
+                    $script:failed += $Matches[1]
+                }
+            }
+        }
+    }
+    Remove-Item $pkgFile, $result, $done, $helper, (Join-Path $tmp 'wglog-*.txt') -Force -ErrorAction SilentlyContinue
+}
+
 # ---------- Self-elevate ----------
 $scriptPath = if ($PSCommandPath) { $PSCommandPath } else { $MyInvocation.MyCommand.Path }
 if (-not $DryRun -and -not (Test-IsAdmin)) {
@@ -99,6 +163,7 @@ Write-Host "Using winget: $winget" -ForegroundColor Cyan
 # ---------- Install packages ----------
 $installed = @()
 $failed = @()
+$userScopeFailed = @()
 
 foreach ($pkg in $packages) {
     Write-Host "`n=== Installing $pkg ===" -ForegroundColor Cyan
@@ -136,9 +201,20 @@ foreach ($pkg in $packages) {
         $installed += $pkg
     }
     else {
-        Write-Warning "FAILED ($code): $pkg"
-        $failed += $pkg
+        if ($code -eq -1978335107) {
+            # 0x8A15007D - user-scope portable pkg blocked when elevated; retry unelevated later
+            Write-Host "$pkg needs user scope - will retry without elevation..." -ForegroundColor Yellow
+            $userScopeFailed += $pkg
+        } else {
+            Write-Warning "FAILED ($code): $pkg"
+            $failed += $pkg
+        }
     }
+}
+
+# ---------- Unelevated retry for user-scope (portable) packages ----------
+if ($userScopeFailed.Count -gt 0) {
+    Invoke-UserScopeRetry -Pkgs $userScopeFailed -Wg $winget
 }
 
 # ---------- Summary ----------

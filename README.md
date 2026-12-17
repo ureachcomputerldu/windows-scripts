@@ -7,7 +7,7 @@ One-click, self-elevating batch scripts for Windows 10/11 setup, runtimes, and p
 | Script | What it does |
 |---|---|
 | `Install-Redists.bat` | One-click installer for **both** runtime bundles — Phase 1: all Visual C++ Redistributables (2005–2022, x86+x64); Phase 2: DirectX End-User Runtime Jun 2010. Sequential download → extract → install → verify → cleanup per phase. Downloads from this repo's **Releases** (`redist` tag); prefers `aria2c` (16-conn, live progress) when installed, falls back to curl → BITS → IWR |
-| `winget/` | winget bootstrap helpers (`winget.bat`, `winget.ps1`) — installs winget if missing, then a curated app set (Chrome, .NET runtimes, VLC, 7-Zip, Everything Lite, aria2, FFmpeg, FastCopy, LocalSend, UltraViewer…) |
+| `winget/` | winget bootstrap helpers (`winget.bat`, `winget.ps1`) — installs winget if missing, then a curated app set (Chrome, .NET runtimes, VLC, 7-Zip, Everything Lite, aria2, FFmpeg, FastCopy, LocalSend, UltraViewer…). User-scope portable packages that winget blocks when elevated (`0x8A15007D`) are auto-retried unelevated via a temporary scheduled task |
 | `PoliciesChange/01-EnableGPEDIT.bat` | Enables `gpedit.msc` on Windows Home editions via WinSxS DISM packages — **run first** |
 | `PoliciesChange/02-EnableSMB1.bat` | Enables SMB 1.0/CIFS optional features (legacy device support) — **run second** |
 | `PoliciesChange/03-ApplyPrintPolicy.bat` | Applies local print/RPC policy: SMB signing off, print RPC over named pipes, spooler client connections, insecure guest auth, Function Discovery services — **run last** |
