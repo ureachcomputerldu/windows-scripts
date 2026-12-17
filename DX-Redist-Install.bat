@@ -66,14 +66,9 @@ if exist "%WORK%\lasterr.txt" (
     echo --- Last error ---
     type "%WORK%\lasterr.txt"
 )
-if exist "%WORK%\aria2.log" (
-    echo.
-    echo --- aria2c log (tail) ---
-    powershell -NoProfile -Command "Get-Content '%WORK%\aria2.log' -Tail 8"
-)
-echo.
 echo NOTE: Check your internet connection. If you are behind a
 echo proxy/firewall, allow github.com and *.githubusercontent.com.
+echo The failing downloader's error is shown in the output above.
 call :Pause
 exit /b 1
 
@@ -171,31 +166,31 @@ rem %1 = URL. Tries each download method in order; first valid zip wins.
 if exist "%ZIP%" del /q "%ZIP%"
 if exist "%ZIP%.aria2" del /q "%ZIP%.aria2"
 
-rem --- Method 1: aria2c - 16 connections, resume, fastest when installed ---
+rem --- Method 1: aria2c - 16 connections, resume, live progress bar ---
 set "ARIA2="
 where aria2c.exe >nul 2>&1 && set "ARIA2=aria2c.exe"
 if not defined ARIA2 if exist "%LOCALAPPDATA%\Microsoft\WinGet\Links\aria2c.exe" set "ARIA2=%LOCALAPPDATA%\Microsoft\WinGet\Links\aria2c.exe"
 if defined ARIA2 (
     echo   Trying aria2c - 16 connections...
-    "!ARIA2!" -x16 -s16 -k1M -c --file-allocation=none --summary-interval=0 --max-tries=3 --retry-wait=2 --connect-timeout=15 --timeout=60 -d "%WORK%" -o "%ZIPNAME%" "%~1" >"%WORK%\aria2.log" 2>&1
+    "!ARIA2!" -x16 -s16 -k1M -c --file-allocation=none --summary-interval=10 --console-log-level=warn --max-tries=3 --retry-wait=2 --connect-timeout=15 --timeout=60 -d "%WORK%" -o "%ZIPNAME%" "%~1"
     if not errorlevel 1 goto :DL_VALIDATE
     echo   aria2c failed - falling back...
 )
 
-rem --- Method 2: curl (built into Windows 10 1803+) ---
+rem --- Method 2: curl (built into Windows 10 1803+) - live progress meter ---
 if exist "%SystemRoot%\System32\curl.exe" (
     echo   Trying curl...
-    "%SystemRoot%\System32\curl.exe" -sS -f -L --connect-timeout 15 --speed-limit 1024 --speed-time 30 --retry 3 --retry-delay 2 -o "%ZIP%" "%~1" >nul 2>"%WORK%\lasterr.txt"
+    "%SystemRoot%\System32\curl.exe" -f -L --connect-timeout 15 --speed-limit 1024 --speed-time 30 --retry 3 --retry-delay 2 -o "%ZIP%" "%~1"
     if not errorlevel 1 goto :DL_VALIDATE
 )
 
-rem --- Method 3: BITS ---
+rem --- Method 3: BITS (shows transfer percentage) ---
 echo   Trying BITS...
-powershell -NoProfile -Command "try { Start-BitsTransfer -Source '%~1' -Destination '%ZIP%' -ErrorAction Stop } catch { $_.Exception.Message | Out-File -FilePath '%WORK%\lasterr.txt' -Encoding ascii; exit 1 }" >nul 2>&1
+powershell -NoProfile -Command "try { Start-BitsTransfer -Source '%~1' -Destination '%ZIP%' -ErrorAction Stop } catch { $_.Exception.Message | Out-File -FilePath '%WORK%\lasterr.txt' -Encoding ascii; exit 1 }"
 if not errorlevel 1 goto :DL_VALIDATE
 
-rem --- Method 4: Invoke-WebRequest (slow but works nearly everywhere) ---
-echo   Trying Invoke-WebRequest...
+rem --- Method 4: Invoke-WebRequest (slowest, no progress display) ---
+echo   Trying Invoke-WebRequest - this is the slowest method, please wait...
 powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try { Invoke-WebRequest -Uri '%~1' -OutFile '%ZIP%' -UseBasicParsing -TimeoutSec 600 -MaximumRedirection 5 } catch { $_.Exception.Message | Out-File -FilePath '%WORK%\lasterr.txt' -Encoding ascii; exit 1 }" >nul 2>&1
 if not errorlevel 1 goto :DL_VALIDATE
 
