@@ -7,7 +7,7 @@ rem  Applies local equivalents of the multi-branch print GPO:
 rem   1. SMB signing "always" disabled (client + server)
 rem   2. Print RPC outbound -> named pipes, auth=Default
 rem   3. Print RPC inbound -> named pipes + TCP, Negotiate
-rem   4. Spooler accepts client connections
+rem   4. Spooler accepts client connections + printer browsing
 rem   5. Insecure guest logons + guest-logon auditing (24H2+)
 rem   6. Function Discovery services -> Automatic + started
 rem  Self-elevates. Usage:  ApplyPrintPolicy.bat [-q]
@@ -68,6 +68,10 @@ echo  [3/6] Spooler accepts client connections
 reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Printers" /v RegisterSpoolerRemoteRpcEndPoint /t REG_DWORD /d 1 /f >nul 2>&1
 if !errorlevel! equ 0 (set /a OK+=1) else (set /a FAIL+=1 & echo     [!] RegisterSpoolerRemoteRpcEndPoint failed)
 
+rem printer browsing: announce shared printers to browse masters
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Printers" /v ServerThread /t REG_DWORD /d 1 /f >nul 2>&1
+if !errorlevel! equ 0 (set /a OK+=1) else (set /a FAIL+=1 & echo     [!] ServerThread failed)
+
 rem spooler must restart for this setting
 net stop spooler >nul 2>&1
 net start spooler >nul 2>&1
@@ -78,6 +82,10 @@ echo  [4/6] Insecure guest logons + auditing
 
 reg add "HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters" /v AllowInsecureGuestAuth /t REG_DWORD /d 1 /f >nul 2>&1
 if !errorlevel! equ 0 (set /a OK+=1) else (set /a FAIL+=1 & echo     [!] AllowInsecureGuestAuth failed)
+
+rem policy-overlay copy so gpedit.msc shows the setting as configured
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation" /v AllowInsecureGuestAuth /t REG_DWORD /d 1 /f >nul 2>&1
+if !errorlevel! equ 0 (set /a OK+=1) else (set /a FAIL+=1 & echo     [!] AllowInsecureGuestAuth policy key failed)
 
 reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation" /v AuditInsecureGuestLogon /t REG_DWORD /d 1 /f >nul 2>&1
 if !errorlevel! equ 0 (set /a OK+=1) else (set /a FAIL+=1 & echo     [!] AuditInsecureGuestLogon failed ^(ignored pre-24H2^))
@@ -109,11 +117,13 @@ reg query "HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters" /v Re
 
 rem verify guest auth on
 reg query "HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters" /v AllowInsecureGuestAuth 2>nul | findstr /i "0x1" >nul || set /a VFAIL+=1
+reg query "HKLM\SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation" /v AllowInsecureGuestAuth 2>nul | findstr /i "0x1" >nul || set /a VFAIL+=1
 
 rem verify print RPC values
 reg query "HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Printers\RPC" /v RpcUseNamedPipeProtocol 2>nul | findstr /i "0x1" >nul || set /a VFAIL+=1
 reg query "HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Printers\RPC" /v RpcProtocols 2>nul | findstr /i "0x7" >nul || set /a VFAIL+=1
 reg query "HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Printers" /v RegisterSpoolerRemoteRpcEndPoint 2>nul | findstr /i "0x1" >nul || set /a VFAIL+=1
+reg query "HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Printers" /v ServerThread 2>nul | findstr /i "0x1" >nul || set /a VFAIL+=1
 
 echo.
 echo ============ SUMMARY ============
