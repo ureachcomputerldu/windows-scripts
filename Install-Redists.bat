@@ -307,7 +307,8 @@ if %RAN%==0 (
 )
 
 echo.
-echo   --- VC++ summary: !OK! ok, !FAILED! failed ---
+echo   --- VC++ summary: !OK! succeeded ---
+if defined FAILED echo   --- VC++ failures:!FAILED! ---
 if defined FAILED (
     echo !FAILED! | findstr /i "2005" >nul
     if not errorlevel 1 (
