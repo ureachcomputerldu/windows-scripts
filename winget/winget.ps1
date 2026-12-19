@@ -23,7 +23,7 @@ $packages = @(
     'voidtools.Everything.Lite',
     'aria2.aria2',
     'DucFabulous.UltraViewer',
-    'Gyan.FFmpeg',
+    'Fastfetch-cli.Fastfetch',
     'FastCopy.FastCopy',
     'LocalSend.LocalSend'
 )
